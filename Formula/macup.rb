@@ -1,11 +1,11 @@
 class Macup < Formula
   desc "Checks, updates and safe cache cleanup for a developer's Mac"
   homepage "https://github.com/VitaliiDeveloper/macup"
-  url "https://github.com/VitaliiDeveloper/macup/archive/refs/tags/v2.9.2.tar.gz"
-  sha256 "b42f967adac68c3df64e6ddfb42d10c8bab3d88e3027caea433222d1a2a9c899"
+  url "https://github.com/VitaliiDeveloper/macup/releases/download/v3.0.0/macup-3.0.0-macos-universal.tar.gz"
+  sha256 "5bf63be1751ff4fa4baf40fbc37671600892d3e25108d28015d91a2d95c568f2"
   license "MIT"
 
-  depends_on :macos
+  depends_on macos: :ventura
 
   def install
     bin.install "macup"
