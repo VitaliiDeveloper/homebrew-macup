@@ -70,12 +70,15 @@ jobs:
           brew tap "$tap"
           target="$(brew --repo "$tap")/$formula"
           if grep -Fq "/download/$TAG/" "$formula"; then
-            previous=$(git log -2 --format=%H -- "$formula" | tail -1)
+            previous=$(git log -2 -G '^  url "' --format=%H -- "$formula" | tail -1)
             git show "$previous:$formula" > "$target"
           else
             cp "$formula" "$target"
           fi
           brew install "$tap/macup"
+          installed=$("$(brew --prefix macup)/bin/macup" version)
+          test "$installed" != "macup ${TAG#v}"
+          grep -Fq "/download/v${installed#macup }/" "$target"
           python3 update.py "$TAG" "$DIGEST"
           cp "$formula" "$target"
           brew upgrade "$tap/macup"
