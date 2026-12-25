@@ -1,0 +1,111 @@
+name: Update macup
+on:
+  schedule:
+    - cron: '17,47 * * * *'
+  workflow_dispatch:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: formula-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.latest.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: python3 -B -m unittest
+      - id: latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh release view -R VitaliiDeveloper/macup --json tagName --jq .tagName)
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if [[ "$GITHUB_EVENT_NAME" != schedule ]] || ! grep -Fq "/download/$tag/" Formula/macup.rb; then
+            echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          fi
+
+  verify:
+    needs: check
+    if: needs.check.outputs.tag != ''
+    runs-on: macos-26
+    timeout-minutes: 20
+    outputs:
+      digest: ${{ steps.verify.outputs.digest }}
+    env:
+      TAG: ${{ needs.check.outputs.tag }}
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_INSTALL_CLEANUP: '1'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          archive="macup-${TAG#v}-macos-universal.tar.gz"
+          gh release download "$TAG" -R VitaliiDeveloper/macup -p "$archive" -p "$archive.sha256"
+          digest=$(shasum -a 256 "$archive" | cut -d' ' -f1)
+          test "$(cat "$archive.sha256")" = "$digest  $archive"
+          gh attestation verify "$archive" --repo VitaliiDeveloper/macup --source-ref "refs/tags/$TAG" --signer-workflow VitaliiDeveloper/macup/.github/workflows/release.yml
+          tar -xzf "$archive" macup
+          codesign --verify --strict --all-architectures --check-notarization -R='notarized and anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = "7AKVKJERBW"' macup
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      - name: Test upgrade and clean installation
+        env:
+          DIGEST: ${{ steps.verify.outputs.digest }}
+        run: |
+          set -euo pipefail
+          formula=Formula/macup.rb
+          tap=vitaliideveloper/macup
+          brew tap "$tap"
+          target="$(brew --repo "$tap")/$formula"
+          if grep -Fq "/download/$TAG/" "$formula"; then
+            previous=$(git log -2 -G '^  url "' --format=%H -- "$formula" | tail -1)
+            git show "$previous:$formula" > "$target"
+          else
+            cp "$formula" "$target"
+          fi
+          brew install "$tap/macup"
+          installed=$("$(brew --prefix macup)/bin/macup" version)
+          test "$installed" != "macup ${TAG#v}"
+          grep -Fq "/download/v${installed#macup }/" "$target"
+          python3 update.py "$TAG" "$DIGEST"
+          cp "$formula" "$target"
+          brew upgrade "$tap/macup"
+          cmp "$(brew --prefix macup)/bin/macup" macup
+          brew test "$tap/macup"
+          brew uninstall --force "$tap/macup"
+          brew install "$tap/macup"
+          cmp "$(brew --prefix macup)/bin/macup" macup
+          brew test "$tap/macup"
+
+  publish:
+    needs: [check, verify]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - env:
+          TAG: ${{ needs.check.outputs.tag }}
+          DIGEST: ${{ needs.verify.outputs.digest }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh release view -R VitaliiDeveloper/macup --json tagName --jq .tagName)" = "$TAG"
+          python3 update.py "$TAG" "$DIGEST"
+          git diff --quiet -- Formula/macup.rb && exit 0
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "macup ${TAG#v}" -- Formula/macup.rb
+          git push origin HEAD:main
