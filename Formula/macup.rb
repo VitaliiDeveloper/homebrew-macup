@@ -11,6 +11,12 @@ class Macup < Formula
     bin.install "macup"
   end
 
+  def caveats
+    return if !OS.mac? || Hardware::CPU.physical_cpu_arm64?
+
+    "macup 3.8 and later do not support Intel Macs."
+  end
+
   test do
     assert_match "macup #{version}", shell_output("#{bin}/macup --version")
   end
