@@ -39,6 +39,7 @@ jobs:
     timeout-minutes: 20
     outputs:
       digest: ${{ steps.verify.outputs.digest }}
+      license: ${{ steps.verify.outputs.license }}
     env:
       TAG: ${{ needs.check.outputs.tag }}
       HOMEBREW_NO_AUTO_UPDATE: '1'
@@ -57,12 +58,14 @@ jobs:
           digest=$(shasum -a 256 "$archive" | cut -d' ' -f1)
           test "$(cat "$archive.sha256")" = "$digest  $archive"
           gh attestation verify "$archive" --repo VitaliiDeveloper/macup --source-ref "refs/tags/$TAG" --signer-workflow VitaliiDeveloper/macup/.github/workflows/release.yml
-          tar -xzf "$archive" macup
+          tar -xzf "$archive" macup LICENSE
           codesign --verify --strict --all-architectures --check-notarization -R='notarized and anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = "7AKVKJERBW"' macup
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          printf 'license=%s\n' "$(head -n 1 LICENSE)" >> "$GITHUB_OUTPUT"
       - name: Test upgrade and clean installation
         env:
           DIGEST: ${{ steps.verify.outputs.digest }}
+          LICENSE_TITLE: ${{ steps.verify.outputs.license }}
         run: |
           set -euo pipefail
           formula=Formula/macup.rb
@@ -79,7 +82,7 @@ jobs:
           installed=$("$(brew --prefix macup)/bin/macup" version)
           test "$installed" != "macup ${TAG#v}"
           grep -Fq "/download/v${installed#macup }/" "$target"
-          python3 update.py "$TAG" "$DIGEST"
+          python3 update.py "$TAG" "$DIGEST" "$LICENSE_TITLE"
           cp "$formula" "$target"
           brew upgrade "$tap/macup"
           cmp "$(brew --prefix macup)/bin/macup" macup
@@ -100,10 +103,11 @@ jobs:
       - env:
           TAG: ${{ needs.check.outputs.tag }}
           DIGEST: ${{ needs.verify.outputs.digest }}
+          LICENSE_TITLE: ${{ needs.verify.outputs.license }}
           GH_TOKEN: ${{ github.token }}
         run: |
           test "$(gh release view -R VitaliiDeveloper/macup --json tagName --jq .tagName)" = "$TAG"
-          python3 update.py "$TAG" "$DIGEST"
+          python3 update.py "$TAG" "$DIGEST" "$LICENSE_TITLE"
           git diff --quiet -- Formula/macup.rb && exit 0
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
