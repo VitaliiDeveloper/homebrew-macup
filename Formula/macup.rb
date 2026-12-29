@@ -1,9 +1,9 @@
 class Macup < Formula
   desc "Checks, updates and safe cache cleanup for a developer's Mac"
   homepage "https://github.com/VitaliiDeveloper/macup"
-  url "https://github.com/VitaliiDeveloper/macup/releases/download/v3.8.0/macup-3.8.0-macos-universal.tar.gz"
-  sha256 "30676d79e0386785282fa75d0a2f858bd48ce02506486fbfcb1c7088c294d874"
-  license "FSL-1.1-MIT"
+  url "https://github.com/VitaliiDeveloper/macup/releases/download/v3.8.1/macup-3.8.1-macos-universal.tar.gz"
+  sha256 "046d9f9df6d31f53d60350cf8aea43e620f436128dac6732d5d3c1eff761fbcb"
+  license :cannot_represent # Macup Community License 1.0
 
   depends_on macos: :ventura
 
